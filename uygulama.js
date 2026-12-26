@@ -12,6 +12,7 @@ function ekran(ad) {
   for (const e of EKRANLAR) $(e).hidden = e !== ad;
   scrollTo(0, 0);
   if (ad === "basla") bekleyenGoster();
+  document.dispatchEvent(new CustomEvent("ekran", { detail: ad }));
 }
 
 // ---------- takvime eklendiği onaylanmamış süreler ----------
@@ -39,11 +40,12 @@ function isciAc() {
   isci.catch(() => { isci = null; });
   return isci;
 }
+// Okuma motoru belleği geri vermez; iPhone sayfayı kapatmasın diye her belgeden sonra bırakılır.
+function isciBirak() { const i = isci; isci = null; i?.then((w) => w.terminate()).catch(() => {}); }
 async function resimOku(dosya, durum) {
   const adres = URL.createObjectURL(dosya), im = new Image();
   im.src = adres;
   try { await im.decode(); } catch { URL.revokeObjectURL(adres); throw new Error("resim"); }
-  resimAdresleri.push(adres);
   const w = await isciAc(), t = document.createElement("canvas"), c = t.getContext("2d", { willReadFrequently: true });
   const hazirla = (uzun, aci) => {
     const o = Math.min(1.6, uzun / Math.max(im.naturalWidth, im.naturalHeight)), g = Math.round(im.naturalWidth * o), y = Math.round(im.naturalHeight * o), yan = aci % 180 !== 0;
@@ -54,7 +56,12 @@ async function resimOku(dosya, durum) {
     return t;
   };
   const r = await fotoOku(hazirla, async (g) => ({ ...(await w.recognize(g, { rotateAuto: true }, { text: true, blocks: true })).data, en: g.width }), durum);
-  t.width = t.height = 0;
+  // Ekranda küçük kopya gösterilir, telefonun büyük fotoğrafı bellekte tutulmaz.
+  const o = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight));
+  t.width = Math.round(im.naturalWidth * o); t.height = Math.round(im.naturalHeight * o); c.drawImage(im, 0, 0, t.width, t.height);
+  const kopya = await new Promise((k) => t.toBlob(k, "image/jpeg", 0.8));
+  t.width = t.height = 0; im.src = ""; URL.revokeObjectURL(adres);
+  if (kopya) resimAdresleri.push(URL.createObjectURL(kopya));
   return r;
 }
 
@@ -88,6 +95,7 @@ async function dosyalarGeldi(liste) {
     }
     if (no !== isNo) return;
   }
+  isciBirak();
   // Birlikte seçilen fotoğraflar aynı belgenin sayfalarıdır: mahkeme ilk sayfada, süre son sayfada olabilir.
   if (metinler.length) { belgeler.push(cozumle(metinler.join("\n"))); okunamayan.push(...eksikler(metinler.join("\n"), kesik)); }
   formAc({ sureler: belgeler.flatMap((b) => b.sureler.map((s) => ({ ...s, dosya: b.dosya, celse: b.celse }))), supheli, okunamayan, okunan: belgeler.length });
@@ -164,9 +172,9 @@ function temizlik() {
   resimAdresleri.forEach((a) => URL.revokeObjectURL(a)); resimAdresleri = []; $("resimler").replaceChildren(); belge = null; onaylanan = [];
 }
 
-// Çift dokunmanın ikincisi sıradaki süreye kaymasın.
+// Yanlışlıkla ikinci dokunuş sıradaki süreyi görmeden onaylamasın.
 let sonDokunus = 0;
-const tek = (f) => () => { if (Date.now() - sonDokunus < 500) return; sonDokunus = Date.now(); f(); };
+const tek = (f) => () => { if (Date.now() - sonDokunus < 900) return; sonDokunus = Date.now(); f(); };
 const elleAc = () => formAc({ sureler: [{ elle: true, alinti: "", sayi: null, birim: null, isAdi: "", dosya: "", celse: null }], supheli: [], okunamayan: [], okunan: 1 });
 $("cek").onclick = $("yeniden").onclick = () => { isciAc().catch(() => {}); $("dosyaSec").value = ""; $("dosyaSec").click(); };
 $("dosyaSec").onchange = (e) => dosyalarGeldi([...e.target.files]);
@@ -174,7 +182,7 @@ $("elle").onclick = $("elle2").onclick = tek(elleAc);
 $("dogru").onclick = tek(() => { onaylanan.push({ son, isAdi: $("isAdi").value.trim(), dosya: $("dosya").value.trim() }); ilerle(); });
 $("gec").onclick = tek(ilerle);
 $("vazgec").onclick = tek(() => { if (!onaylanan.length || confirm("Onayladığın süreler silinecek. Baştan başlansın mı?")) { temizlik(); ekran("basla"); } });
-$("tamam").onclick = tek(() => { if (!denemeMi) bekleyenYaz([]); temizlik(); ekran("basla"); });
+$("tamam").onclick = tek(() => { if (!denemeMi) bekleyenYaz([]); temizlik(); ekran("basla"); if (!denemeMi) document.dispatchEvent(new Event("tamamlandi")); });
 $("sonra").onclick = tek(() => { temizlik(); ekran("basla"); });
 $("bekleyenAc").onclick = tek(() => takvimAc(bekleyenOku().filter((s) => s.son >= bugun())));
 $("paylas").onclick = () => navigator.share({ files: [icsDosya] }).catch(() => {});
