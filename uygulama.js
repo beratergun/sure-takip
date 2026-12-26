@@ -176,8 +176,11 @@ function temizlik() {
 let sonDokunus = 0;
 const tek = (f) => () => { if (Date.now() - sonDokunus < 900) return; sonDokunus = Date.now(); f(); };
 const elleAc = () => formAc({ sureler: [{ elle: true, alinti: "", sayi: null, birim: null, isAdi: "", dosya: "", celse: null }], supheli: [], okunamayan: [], okunan: 1 });
-$("cek").onclick = $("yeniden").onclick = () => { isciAc().catch(() => {}); $("dosyaSec").value = ""; $("dosyaSec").click(); };
-$("dosyaSec").onchange = (e) => dosyalarGeldi([...e.target.files]);
+// Kamera ya da fotoğraf listesi açıkken sayfa yenilenmemeli.
+let secimde = false;
+$("dosyaSec").addEventListener("cancel", () => { secimde = false; });
+$("cek").onclick = $("yeniden").onclick = () => { secimde = true; isciAc().catch(() => {}); $("dosyaSec").value = ""; $("dosyaSec").click(); };
+$("dosyaSec").onchange = (e) => { secimde = false; dosyalarGeldi([...e.target.files]); };
 $("elle").onclick = $("elle2").onclick = tek(elleAc);
 $("dogru").onclick = tek(() => { onaylanan.push({ son, isAdi: $("isAdi").value.trim(), dosya: $("dosya").value.trim() }); ilerle(); });
 $("gec").onclick = tek(ilerle);
@@ -194,4 +197,15 @@ $("buyuk").onclick = () => { $("buyuk").hidden = true; };
 for (const id of ["dosya", "isAdi", "tur", "tarih", "sayi", "birim"]) $(id).addEventListener("input", hesapla);
 $("uygulamaUyari").hidden = !(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
 ekran("basla");
-navigator.serviceWorker?.register("sw.js").catch(() => {});
+
+// Yeni sürüm inince sayfa kendini yeniler; belge kontrol edilirken yenilemez, ana ekrana dönülmesini bekler.
+if (navigator.serviceWorker) {
+  const eskiden = !!navigator.serviceWorker.controller;
+  let yeniVar = false;
+  const yenile = () => { if (yeniVar && !$("basla").hidden && !secimde) { yeniVar = false; location.reload(); } };
+  navigator.serviceWorker.addEventListener("controllerchange", () => { yeniVar = eskiden; yenile(); });
+  document.addEventListener("ekran", () => setTimeout(yenile, 2500));
+  navigator.serviceWorker.register("sw.js").then((k) => {
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) k.update().catch(() => {}); });
+  }).catch(() => {});
+}
