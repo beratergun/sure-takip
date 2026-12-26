@@ -18,7 +18,11 @@ function ekran(ad) {
 // ---------- takvime eklendiği onaylanmamış süreler ----------
 const bekleyenOku = () => { try { return JSON.parse(localStorage.getItem("bekleyen")) ?? []; } catch { return []; } };
 function bekleyenYaz(l) { try { l.length ? localStorage.setItem("bekleyen", JSON.stringify(l)) : localStorage.removeItem("bekleyen"); } catch { /* gizli sekme */ } }
+// Sayfa belge kontrol edilirken kapanırsa (telefon belleği, yanlış dokunuş) açılışta söylenir.
+function yarimYaz(var_) { try { var_ ? localStorage.setItem("yarim", "1") : localStorage.removeItem("yarim"); } catch { /* gizli sekme */ } }
+let oncekiBekleyen = [];
 function bekleyenGoster() {
+  try { $("yarim").hidden = !localStorage.getItem("yarim"); } catch { /* gizli sekme */ }
   const l = bekleyenOku().filter((s) => s.son >= bugun());
   $("bekleyen").hidden = !l.length;
   $("bekleyenMetin").textContent = l.map((s) => `${tarihYaz(s.son)}: ${s.isAdi}`).join("\n");
@@ -68,7 +72,7 @@ async function resimOku(dosya, durum) {
 async function dosyalarGeldi(liste) {
   if (!liste.length) return;
   const no = ++isNo;
-  temizlik(); ekran("okunuyor"); $("ilerleme").removeAttribute("value");
+  temizlik(); yarimYaz(true); ekran("okunuyor"); $("ilerleme").removeAttribute("value");
   const metinler = [], supheli = [], okunamayan = [], belgeler = [];
   let kesik = false;
   for (const [i, f] of liste.entries()) {
@@ -103,7 +107,7 @@ async function dosyalarGeldi(liste) {
 
 // ---------- kontrol ----------
 function formAc(b) {
-  belge = b; sira = 0; onaylanan = [];
+  belge = b; sira = 0; onaylanan = []; oncekiBekleyen = bekleyenOku(); yarimYaz(b.sureler.length > 0 || !b.okunan);
   const u = [...b.okunamayan, ...b.supheli.map((s) => `"${s}"`)];
   $("supheli").hidden = !u.length;
   $("supheliBaslik").textContent = b.okunamayan.length ? "Eksik ya da okunamayan yer var. Süreyi kâğıttan kendin kontrol et." : "Şu satırları net okuyamadım, kâğıttan bak:";
@@ -149,8 +153,7 @@ function ilerle() {
   sira++;
   if (sira < belge.sureler.length) return goster();
   if (!onaylanan.length) { temizlik(); return ekran("basla"); }
-  const l = [...bekleyenOku().filter((x) => x.son >= bugun() && !onaylanan.some((y) => y.son === x.son && y.isAdi === x.isAdi && y.dosya === x.dosya)), ...onaylanan];
-  bekleyenYaz(l); takvimAc(l);
+  yarimYaz(false); takvimAc(bekleyenOku().filter((x) => x.son >= bugun()));
 }
 
 // ---------- takvim ----------
@@ -169,7 +172,7 @@ async function takvimAc(l, deneme = null) {
   ekran("takvim");
 }
 function temizlik() {
-  resimAdresleri.forEach((a) => URL.revokeObjectURL(a)); resimAdresleri = []; $("resimler").replaceChildren(); belge = null; onaylanan = [];
+  resimAdresleri.forEach((a) => URL.revokeObjectURL(a)); resimAdresleri = []; $("resimler").replaceChildren(); belge = null; onaylanan = []; yarimYaz(false);
 }
 
 // Yanlışlıkla ikinci dokunuş sıradaki süreyi görmeden onaylamasın.
@@ -182,11 +185,17 @@ $("dosyaSec").addEventListener("cancel", () => { secimde = false; });
 $("cek").onclick = $("yeniden").onclick = () => { secimde = true; isciAc().catch(() => {}); $("dosyaSec").value = ""; $("dosyaSec").click(); };
 $("dosyaSec").onchange = (e) => { secimde = false; dosyalarGeldi([...e.target.files]); };
 $("elle").onclick = $("elle2").onclick = tek(elleAc);
-$("dogru").onclick = tek(() => { onaylanan.push({ son, isAdi: $("isAdi").value.trim(), dosya: $("dosya").value.trim() }); ilerle(); });
+$("dogru").onclick = tek(() => {
+  const s = { son, isAdi: $("isAdi").value.trim(), dosya: $("dosya").value.trim() };
+  onaylanan.push(s);
+  bekleyenYaz([...bekleyenOku().filter((x) => x.son >= bugun() && !(x.son === s.son && x.isAdi === s.isAdi && x.dosya === s.dosya)), s]);
+  ilerle();
+});
 $("gec").onclick = tek(ilerle);
-$("vazgec").onclick = tek(() => { if (!onaylanan.length || confirm("Onayladığın süreler silinecek. Baştan başlansın mı?")) { temizlik(); ekran("basla"); } });
+$("vazgec").onclick = tek(() => { if (!onaylanan.length || confirm("Onayladığın süreler silinecek. Baştan başlansın mı?")) { if (onaylanan.length) bekleyenYaz(oncekiBekleyen); temizlik(); ekran("basla"); } });
 $("tamam").onclick = tek(() => { if (!denemeMi) bekleyenYaz([]); temizlik(); ekran("basla"); if (!denemeMi) document.dispatchEvent(new Event("tamamlandi")); });
 $("sonra").onclick = tek(() => { temizlik(); ekran("basla"); });
+$("yarimTamam").onclick = tek(() => { yarimYaz(false); bekleyenGoster(); });
 $("bekleyenAc").onclick = tek(() => takvimAc(bekleyenOku().filter((s) => s.son >= bugun())));
 $("paylas").onclick = () => navigator.share({ files: [icsDosya] }).catch(() => {});
 $("deneme").onclick = tek(async () => {
@@ -208,6 +217,8 @@ if (navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener("controllerchange", () => { yeniVar = eskiden; yenile(); });
   document.addEventListener("ekran", () => setTimeout(yenile, 2500));
   navigator.serviceWorker.register("sw.js").then((k) => {
+    // Büyük dosyalar sayfa açıldıktan sonra saklanır, güncellemeyi bekletmez.
+    navigator.serviceWorker.ready.then((h) => setTimeout(() => h.active.postMessage("agirlari sakla"), 4000));
     document.addEventListener("visibilitychange", () => { if (!document.hidden) k.update().catch(() => {}); });
   }).catch(() => {});
 }
