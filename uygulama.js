@@ -197,6 +197,8 @@ $("buyuk").onclick = () => { $("buyuk").hidden = true; };
 for (const id of ["dosya", "isAdi", "tur", "tarih", "sayi", "birim"]) $(id).addEventListener("input", hesapla);
 $("uygulamaUyari").hidden = !(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
 ekran("basla");
+// Okuma motoru fotoğraf gelmeden hazır olsun.
+setTimeout(() => isciAc().catch(() => {}), 1200);
 
 // Yeni sürüm inince sayfa kendini yeniler; belge kontrol edilirken yenilemez, ana ekrana dönülmesini bekler.
 if (navigator.serviceWorker) {

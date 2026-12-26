@@ -35,19 +35,20 @@ function sonuc(d) {
 }
 const puan = (s) => s.sureler.filter((x) => x.sayi || x.sonTarih).length * 100 - s.supheli.length;
 
+// Ölçümde 2400 piksel 3000 kadar doğru ve daha hızlı çıktı; emin olunamayınca 3000 ile yeniden okunur.
 // hazirla(uzunKenar, derece) hazırlanmış görüntüyü verir; tani(görüntü) Tesseract sonucunu, görüntü genişliğiyle (en) birlikte.
 export async function fotoOku(hazirla, tani, durum = () => {}) {
-  let aci = 0, s = sonuc(await tani(await hazirla(3000, 0)));
+  let aci = 0, s = sonuc(await tani(await hazirla(2400, 0)));
   if (!s.okundu) {
     durum("Fotoğrafın yönü aranıyor…");
     const l = [];
-    for (const a of [90, 270, 180]) l.push([a, sonuc(await tani(await hazirla(1800, a))).iyi]);
+    for (const a of [90, 270, 180]) l.push([a, sonuc(await tani(await hazirla(1300, a))).iyi]);
     l.sort((a, b) => b[1] - a[1]);
-    if (l[0][1] > s.iyi) { aci = l[0][0]; s = sonuc(await tani(await hazirla(3000, aci))); }
+    if (l[0][1] > s.iyi) { aci = l[0][0]; s = sonuc(await tani(await hazirla(2400, aci))); }
   }
   if (s.okundu && (s.supheli.length || s.sureler.some((x) => !x.sayi && !x.sonTarih))) {
     durum("Emin olmak için bir kez daha okunuyor…");
-    const t = sonuc(await tani(await hazirla(2300, aci)));
+    const t = sonuc(await tani(await hazirla(3000, aci)));
     if (t.okundu && puan(t) > puan(s)) s = t;
   }
   return { ...s, aci };

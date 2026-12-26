@@ -15,6 +15,7 @@ const ALBUM = [
 const BEKLERKEN = ["Luna kâğıdı inceliyor…", "Gözlüğünü taktı, okuyor…", "Satır satır bakıyor…", "Patisiyle işaretliyor…"];
 const HAREKET = ["zipla", "salla", "selam"];
 const az = matchMedia("(prefers-reduced-motion: reduce)");
+const YILDIZ = "M12 1c1.600 8.200 2.800 9.400 11 11-8.200 1.600-9.400 2.800-11 11-1.600-8.200-2.800-9.400-11-11 8.200-1.600 9.400-2.800 11-11z";
 const KALP = "M12 21s-7.5-4.7-9.6-9.2C.8 8.300 2.700 4.500 6.300 4.500c2.300 0 4 1.300 5.700 3.500 1.700-2.200 3.400-3.500 5.700-3.500 3.600 0 5.500 3.800 3.900 7.300C19.500 16.300 12 21 12 21z";
 
 function karistir(l) {
@@ -30,7 +31,7 @@ function kalpler(x, y, n) {
   if (az.matches) return;
   for (let i = 0; i < n; i++) {
     const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
-    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "kalp"); p.setAttribute("d", KALP); s.append(p);
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "kalp"); p.setAttribute("d", i % 3 === 2 ? YILDIZ : KALP); s.append(p);
     const v = { left: `${x}px`, top: `${y}px`, "--x": `${(Math.random() - 0.5) * 240}px`, "--y": `${-90 - Math.random() * 170}px`, "--b": 0.6 + Math.random() * 0.9, "--d": `${(Math.random() - 0.5) * 70}deg`, "animation-delay": `${i * 35}ms` };
     for (const [k, d] of Object.entries(v)) s.style.setProperty(k, d);
     s.addEventListener("animationend", () => s.remove());
@@ -49,7 +50,7 @@ luna.addEventListener("click", () => {
   luna.classList.remove(...HAREKET); void luna.offsetWidth;
   luna.classList.add("mutlu", hareketSec());
   clearTimeout(bitis); bitis = setTimeout(() => luna.classList.remove("mutlu", ...HAREKET), 1700);
-  soyle(sozSec()); kalpler(r.left + r.width / 2, r.top + r.height * 0.4, 9);
+  soyle(sozSec()); kalpler(r.left + r.width / 2, r.top + r.height * 0.4, 14);
 });
 
 const saat = new Date().getHours();
