@@ -1,0 +1,45 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Süre Takip</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="format-detection" content="telephone=no,date=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' blob: data:; form-action 'none'; base-uri 'none'">
+<link rel="icon" href="ikon/128.png"><link rel="apple-touch-icon" href="ikon/180.png"><link rel="stylesheet" href="stil.css"></head><body>
+<header><h1>Süre Takip</h1></header>
+<p class="kutu uyari" id="uygulamaUyari" hidden>Bu sayfayı Safari'de aç. Ana ekrandan uygulama gibi açılınca takvime ekleme çalışmayabilir.</p>
+
+<main id="basla">
+<section class="kutu uyari" id="bekleyen" hidden><b>Takvime eklediğini onaylamadığın süre var.</b><p id="bekleyenMetin"></p><button class="ana" id="bekleyenAc">Takvime ekle</button></section>
+<button class="ana dev" id="cek">Zaptın fotoğrafını çek ya da seç</button><input type="file" id="dosyaSec" multiple hidden>
+<p class="not">Kâğıt düz dursun, bütün yazı görünsün. Birkaç sayfaysa hepsini çekip birlikte seç. PDF ve UDF de olur.</p>
+<p class="not">Fotoğraf telefonundan çıkmaz, yazısı burada okunur.</p>
+<div class="yan"><button id="elle">Elle gir</button><button id="deneme">Deneme bildirimi</button></div>
+</main>
+
+<main id="okunuyor" hidden aria-live="polite"><p class="son" id="durum">Okunuyor…</p><progress id="ilerleme" max="1"></progress><p class="not">İlk seferde biraz uzun sürebilir. Sayfayı kapatma.</p></main>
+
+<main id="form" hidden>
+<h2 id="baslik"></h2>
+<div class="kutu uyari" id="supheli" hidden><b id="supheliBaslik"></b><ul id="supheliListe"></ul></div>
+<div id="resimler"></div>
+<div id="girdiler">
+<blockquote id="alinti"></blockquote>
+<label for="isAdi">Yapılacak iş</label><input id="isAdi" autocomplete="off">
+<label for="dosya">Dosya</label><input id="dosya" autocomplete="off"><p class="not">Bu ikisi takvime yazılır, müvekkil adı yazma.</p>
+<label for="tur">Süre nereden başlıyor?</label><select id="tur"><option value="d">Duruşmada verildi / elden tebliğ</option><option value="e">e-Tebligat (UETS)</option><option value="s">Son gün belgede tarih olarak yazıyor</option></select>
+<label for="tarih" id="tarihAd"></label><input type="date" id="tarih">
+<div id="sureAlani"><label for="sayi">Süre</label><div class="yan"><input id="sayi" inputmode="numeric" maxlength="3" autocomplete="off"><select id="birim" aria-label="Birim"><option>hafta</option><option>gün</option><option>ay</option></select></div></div>
+<p class="son" id="son" aria-live="polite"></p><p class="not" id="hesap"></p><p class="uyariYazi" id="uyari" aria-live="polite"></p>
+<button class="ana" id="dogru">Doğru, ekle</button><button id="gec">Bu süreyi ekleme</button>
+</div>
+<div id="bulunamadi" hidden><button class="ana" id="yeniden">Yeniden çek</button><button id="elle2">Süreyi elle gir</button></div>
+<button class="duz" id="vazgec">Baştan başla</button>
+</main>
+
+<main id="takvim" hidden>
+<h2 id="takvimBaslik"></h2><ul id="ozet"></ul>
+<a class="ana dugme" id="ics">iPhone takvimine ekle</a>
+<p class="not">Açılan pencerede "Tümünü Ekle"ye bas. Sonra bu sayfaya dönüp aşağıdan onayla.</p>
+<button id="paylas" hidden>Açılmadıysa: dosya olarak paylaş</button>
+<button id="tamam">Takvimde gördüm, tamam</button>
+<button class="duz" id="sonra">Şimdi değil</button>
+</main>
+<div id="buyuk" hidden><img alt="Çekilen sayfa"></div>
+<script type="module" src="uygulama.js"></script></body></html>

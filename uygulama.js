@@ -1,0 +1,189 @@
+import { bugun, cozumle, gunEkle, hatirlatmalar, sonGun, tarihYaz, uyarilar } from "./cekirdek.js";
+import { ics, kayitlar } from "./takvim.js";
+import { belgeleriOku, pdfMi, zipMi } from "./okuyucu.js";
+import { eksikler, fotoOku } from "./oku.js";
+import { temizle } from "./goruntu.js";
+
+const $ = (id) => document.getElementById(id);
+const EKRANLAR = ["basla", "okunuyor", "form", "takvim"];
+let belge, sira, onaylanan = [], son = null, resimAdresleri = [], icsAdres = "", icsDosya, denemeMi = false, isNo = 0;
+
+function ekran(ad) {
+  for (const e of EKRANLAR) $(e).hidden = e !== ad;
+  scrollTo(0, 0);
+  if (ad === "basla") bekleyenGoster();
+}
+
+// ---------- takvime eklendiği onaylanmamış süreler ----------
+const bekleyenOku = () => { try { return JSON.parse(localStorage.getItem("bekleyen")) ?? []; } catch { return []; } };
+function bekleyenYaz(l) { try { l.length ? localStorage.setItem("bekleyen", JSON.stringify(l)) : localStorage.removeItem("bekleyen"); } catch { /* gizli sekme */ } }
+function bekleyenGoster() {
+  const l = bekleyenOku().filter((s) => s.son >= bugun());
+  $("bekleyen").hidden = !l.length;
+  $("bekleyenMetin").textContent = l.map((s) => `${tarihYaz(s.son)}: ${s.isAdi}`).join("\n");
+}
+
+// ---------- fotoğraf okuma ----------
+let isci;
+function isciAc() {
+  isci ??= (async () => {
+    const { default: T } = await import("./lib/tesseract.esm.min.js");
+    const yol = (y) => new URL(y, import.meta.url).href;
+    const w = await T.createWorker("tur", 1, {
+      workerPath: yol("lib/worker.min.js"), corePath: yol("lib/cekirdek"), langPath: yol("lib"), workerBlobURL: false, cacheMethod: "none", gzip: true,
+      logger: (m) => { if (m.status === "recognizing text") $("ilerleme").value = m.progress; else $("ilerleme").removeAttribute("value"); },
+    });
+    await w.setParameters({ tessedit_pageseg_mode: "3", user_defined_dpi: "300" });
+    return w;
+  })();
+  isci.catch(() => { isci = null; });
+  return isci;
+}
+async function resimOku(dosya, durum) {
+  const adres = URL.createObjectURL(dosya), im = new Image();
+  im.src = adres;
+  try { await im.decode(); } catch { URL.revokeObjectURL(adres); throw new Error("resim"); }
+  resimAdresleri.push(adres);
+  const w = await isciAc(), t = document.createElement("canvas"), c = t.getContext("2d", { willReadFrequently: true });
+  const hazirla = (uzun, aci) => {
+    const o = Math.min(1.6, uzun / Math.max(im.naturalWidth, im.naturalHeight)), g = Math.round(im.naturalWidth * o), y = Math.round(im.naturalHeight * o), yan = aci % 180 !== 0;
+    t.width = yan ? y : g; t.height = yan ? g : y;
+    c.imageSmoothingQuality = "high"; c.translate(t.width / 2, t.height / 2); c.rotate((aci * Math.PI) / 180); c.drawImage(im, -g / 2, -y / 2, g, y); c.resetTransform();
+    const d = c.getImageData(0, 0, t.width, t.height);
+    temizle(d.data, t.width, t.height); c.putImageData(d, 0, 0);
+    return t;
+  };
+  const r = await fotoOku(hazirla, async (g) => ({ ...(await w.recognize(g, { rotateAuto: true }, { text: true, blocks: true })).data, en: g.width }), durum);
+  t.width = t.height = 0;
+  return r;
+}
+
+async function dosyalarGeldi(liste) {
+  if (!liste.length) return;
+  const no = ++isNo;
+  temizlik(); ekran("okunuyor"); $("ilerleme").removeAttribute("value");
+  const metinler = [], supheli = [], okunamayan = [], belgeler = [];
+  let kesik = false;
+  for (const [i, f] of liste.entries()) {
+    const on = liste.length > 1 ? `${i + 1}/${liste.length}. sayfa okunuyor…` : "Okunuyor…";
+    $("durum").textContent = on;
+    const ad = liste.length > 1 ? `${i + 1}. dosya` : "Bu dosya";
+    try {
+      const b = new Uint8Array(await f.arrayBuffer());
+      if (pdfMi(b) || zipMi(b)) {
+        const l = await belgeleriOku(b, f.name);
+        if (!l.length) okunamayan.push(`${ad}: içinde okunabilen belge yok.`);
+        for (const x of l) {
+          const c = x.hata ? null : cozumle(x.metin);
+          if (!c?.metinVar) okunamayan.push(`${x.ad}: ${x.hata ?? "taranmış, yazısı yok. Ekran görüntüsünü seçip dene."}`);
+          else { belgeler.push(c); if (x.eksik) okunamayan.push(`${x.ad}: ${x.eksik}`); }
+        }
+      } else {
+        const r = await resimOku(f, (d) => { $("durum").textContent = d; });
+        if (r.okundu) { metinler.push(r.metin); supheli.push(...r.supheli); kesik ||= r.kesik; } else okunamayan.push(`${ad} okunamadı. Daha yakından, aydınlıkta ve net çek.`);
+      }
+    } catch (e) {
+      if (e.message !== "resim") console.error(e);
+      okunamayan.push(e.message === "resim" ? `${ad} açılamadı.` : `${ad} okunurken hata oldu. İnterneti kontrol edip yeniden dene.`);
+    }
+    if (no !== isNo) return;
+  }
+  // Birlikte seçilen fotoğraflar aynı belgenin sayfalarıdır: mahkeme ilk sayfada, süre son sayfada olabilir.
+  if (metinler.length) { belgeler.push(cozumle(metinler.join("\n"))); okunamayan.push(...eksikler(metinler.join("\n"), kesik)); }
+  formAc({ sureler: belgeler.flatMap((b) => b.sureler.map((s) => ({ ...s, dosya: b.dosya, celse: b.celse }))), supheli, okunamayan, okunan: belgeler.length });
+}
+
+// ---------- kontrol ----------
+function formAc(b) {
+  belge = b; sira = 0; onaylanan = [];
+  const u = [...b.okunamayan, ...b.supheli.map((s) => `"${s}"`)];
+  $("supheli").hidden = !u.length;
+  $("supheliBaslik").textContent = b.okunamayan.length ? "Eksik ya da okunamayan yer var. Süreyi kâğıttan kendin kontrol et." : "Şu satırları net okuyamadım, kâğıttan bak:";
+  $("supheliListe").replaceChildren(...u.map((x) => { const li = document.createElement("li"); li.textContent = x; return li; }));
+  $("resimler").replaceChildren(...resimAdresleri.map((a) => {
+    const d = document.createElement("button"), im = new Image(); d.setAttribute("aria-label", "Sayfayı büyüt"); im.src = a; im.alt = "";
+    d.onclick = () => { $("buyuk").firstElementChild.src = a; $("buyuk").hidden = false; };
+    d.append(im); return d;
+  }));
+  ekran("form"); goster();
+}
+function goster() {
+  const s = belge.sureler[sira], n = belge.sureler.length;
+  $("girdiler").hidden = !s; $("bulunamadi").hidden = !!s;
+  if (!s) { $("baslik").textContent = belge.okunan ? "Süre bulamadım. Kâğıtta süre olup olmadığına kendin de bak." : "Okuyamadım."; return; }
+  $("baslik").textContent = s.elle ? "Süreyi elle gir" : n > 1 ? `${n} süre bulundu. ${sira + 1}. süreyi kâğıtla karşılaştır.` : "1 süre bulundu. Kâğıtla karşılaştır.";
+  $("alinti").hidden = !!s.elle; $("alinti").textContent = s.alinti;
+  $("isAdi").value = s.isAdi; $("dosya").value = s.dosya;
+  $("tur").value = s.sonTarih ? "s" : s.tebligden ? "e" : "d";
+  $("tarih").value = s.sonTarih ?? (s.celse && !s.tebligden && s.celse <= bugun() ? s.celse : "");
+  $("sayi").value = s.sayi ?? ""; $("birim").value = s.birim ?? "hafta";
+  hesapla(); scrollTo(0, 0);
+}
+function hesapla() {
+  const tur = $("tur").value, teb = tur === "e", sabit = tur === "s", bas = $("tarih").value, sayi = $("sayi").value.trim(), birim = $("birim").value, g = bugun(), eksik = [];
+  $("tarihAd").textContent = sabit ? "Son gün" : teb ? "UETS'e ulaştığı gün" : "Duruşma / tebliğ günü";
+  $("sureAlani").hidden = sabit;
+  const basTamam = /^20\d{2}-\d{2}-\d{2}$/.test(bas), sayiTamam = sabit || /^[1-9]\d{0,2}$/.test(sayi), ileri = !sabit && basTamam && bas > g;
+  if (!$("isAdi").value.trim()) eksik.push("yapılacak iş");
+  if (!$("dosya").value.trim()) eksik.push("dosya");
+  if (!basTamam) eksik.push(sabit ? "son gün" : "başlangıç günü");
+  if (!sayiTamam) eksik.push("süre");
+  son = !basTamam || !sayiTamam ? null : sabit ? bas : sonGun(bas, Number(sayi), birim, teb);
+  $("son").textContent = `Son gün: ${son ? tarihYaz(son) : "–"}`;
+  $("hesap").textContent = !son || sabit ? "" : teb ? `${tarihYaz(bas)} + 5 gün = ${tarihYaz(gunEkle(bas, 5))} tebliğ edilmiş sayılır, üzerine ${sayi} ${birim}.` : `${tarihYaz(bas)} üzerine ${sayi} ${birim}.`;
+  const u = son ? uyarilar(son, g) : [];
+  if (ileri) u.unshift("Başlangıç günü ileri bir tarih olamaz, düzelt.");
+  if (eksik.length) u.push(`Eksik: ${eksik.join(", ")}.`);
+  $("uyari").textContent = u.join("\n");
+  $("dogru").disabled = eksik.length > 0 || ileri || son < g;
+}
+function ilerle() {
+  sira++;
+  if (sira < belge.sureler.length) return goster();
+  if (!onaylanan.length) { temizlik(); return ekran("basla"); }
+  const l = [...bekleyenOku().filter((x) => x.son >= bugun() && !onaylanan.some((y) => y.son === x.son && y.isAdi === x.isAdi && y.dosya === x.dosya)), ...onaylanan];
+  bekleyenYaz(l); takvimAc(l);
+}
+
+// ---------- takvim ----------
+async function takvimAc(l, deneme = null) {
+  denemeMi = !!deneme;
+  const k = deneme ?? (await Promise.all(l.map((s) => kayitlar(s.isAdi, s.dosya, s.son, hatirlatmalar(s.son))))).flat();
+  URL.revokeObjectURL(icsAdres);
+  icsDosya = new File([ics(k)], "sureler.ics", { type: "text/calendar" });
+  // "download" özelliği bilerek yok: iPhone dosyayı indirmek yerine takvim penceresini açar.
+  $("ics").href = icsAdres = URL.createObjectURL(icsDosya);
+  $("paylas").hidden = !navigator.canShare?.({ files: [icsDosya] });
+  $("takvimBaslik").textContent = deneme ? "Deneme bildirimi" : `${l.length} süre hazır, henüz takvimde değil.`;
+  $("ozet").replaceChildren(...(deneme ? [["Birkaç dakika sonra bildirim gelmeli.", "Gelmezse bu sayfaya güvenme."]] : l.map((s) => [`Son gün: ${tarihYaz(s.son)}`, `${s.isAdi} · ${s.dosya}`])).map(([a, b]) => {
+    const li = document.createElement("li"), k = document.createElement("b"); k.textContent = a; li.append(k, b); return li;
+  }));
+  ekran("takvim");
+}
+function temizlik() {
+  resimAdresleri.forEach((a) => URL.revokeObjectURL(a)); resimAdresleri = []; $("resimler").replaceChildren(); belge = null; onaylanan = [];
+}
+
+// Çift dokunmanın ikincisi sıradaki süreye kaymasın.
+let sonDokunus = 0;
+const tek = (f) => () => { if (Date.now() - sonDokunus < 500) return; sonDokunus = Date.now(); f(); };
+const elleAc = () => formAc({ sureler: [{ elle: true, alinti: "", sayi: null, birim: null, isAdi: "", dosya: "", celse: null }], supheli: [], okunamayan: [], okunan: 1 });
+$("cek").onclick = $("yeniden").onclick = () => { isciAc().catch(() => {}); $("dosyaSec").value = ""; $("dosyaSec").click(); };
+$("dosyaSec").onchange = (e) => dosyalarGeldi([...e.target.files]);
+$("elle").onclick = $("elle2").onclick = tek(elleAc);
+$("dogru").onclick = tek(() => { onaylanan.push({ son, isAdi: $("isAdi").value.trim(), dosya: $("dosya").value.trim() }); ilerle(); });
+$("gec").onclick = tek(ilerle);
+$("vazgec").onclick = tek(() => { if (!onaylanan.length || confirm("Onayladığın süreler silinecek. Baştan başlansın mı?")) { temizlik(); ekran("basla"); } });
+$("tamam").onclick = tek(() => { if (!denemeMi) bekleyenYaz([]); temizlik(); ekran("basla"); });
+$("sonra").onclick = tek(() => { temizlik(); ekran("basla"); });
+$("bekleyenAc").onclick = tek(() => takvimAc(bekleyenOku().filter((s) => s.son >= bugun())));
+$("paylas").onclick = () => navigator.share({ files: [icsDosya] }).catch(() => {});
+$("deneme").onclick = tek(async () => {
+  const zaman = new Date(Math.floor(Date.now() / 6e4) * 6e4 + 24e4), [k] = await kayitlar("Deneme (silebilirsin)", "Süre Takip", bugun(), [{ kalan: 0, zaman }]);
+  takvimAc([], [{ ...k, uid: `${k.uid}-${zaman.getTime()}` }]);
+});
+$("buyuk").onclick = () => { $("buyuk").hidden = true; };
+for (const id of ["dosya", "isAdi", "tur", "tarih", "sayi", "birim"]) $(id).addEventListener("input", hesapla);
+$("uygulamaUyari").hidden = !(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+ekran("basla");
+navigator.serviceWorker?.register("sw.js").catch(() => {});
